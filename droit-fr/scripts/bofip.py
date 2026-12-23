@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import piste  # noqa: E402  (réutilise http/die/dump ; aucun identifiant requis ici)
 
 API = "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets"
-DATASETS = ("bofip-vigueur", "bofip-impots", "bofip-rescrits")
+DATASETS = ("bofip-vigueur", "bofip-impots")
 
 
 def get(url):
@@ -39,11 +39,26 @@ def cmd_schema(args):
         print(f"  {field.get('name'):32} {field.get('type', ''):10} {field.get('label', '')}")
 
 
+def clauses(requete):
+    """Clauses ODSQL à essayer dans l'ordre : identifiant BOI exact, expression exacte, tous les mots.
+
+    search("a b") cherche l'expression exacte : sans le repli mot à mot, une requête de
+    plusieurs mots renvoie presque toujours 0 résultat.
+    """
+    requete = requete.replace('"', " ").replace("\\", " ").strip()
+    out = []
+    if re.fullmatch(r"BOI(-[A-Z0-9]+)+", requete, flags=re.I):
+        out.append(("identifiant exact", f'identifiant_juridique = "{requete.upper()}"'))
+    out.append(("expression exacte", f'search("{requete}")'))
+    mots = [m for m in requete.split() if re.search(r"\w", m)]
+    if len(mots) > 1:
+        out.append(("tous les mots", " and ".join(f'search("{m}")' for m in mots)))
+    return out
+
+
 def cmd_search(args):
-    quoted = args.requete.replace('"', '\\"')
-    attempts = [f'search("{quoted}")', f'"{quoted}"']  # deux syntaxes ODSQL du plein texte
-    last = None
-    for clause in attempts:
+    best = None
+    for mode, clause in clauses(args.requete):
         where = f"({clause}) and ({args.where})" if args.where else clause
         params = {"where": where, "limit": min(args.limit, 100), "offset": args.offset}
         if args.select:
@@ -52,17 +67,18 @@ def cmd_search(args):
             params["order_by"] = args.order_by
         url = f"{API}/{args.dataset}/records?" + urllib.parse.urlencode(params)
         status, raw = get(url)
-        last = (status, raw)
-        if status == 200:
+        if best is None or status == 200 or best[1] != 200:
+            best = (mode, status, raw, url)
+        if status == 200 and piste.parse_json(raw, status, url).get("total_count"):
             break
-    status, raw = last
+    mode, status, raw, url = best
     if status != 200:
         piste.die(f"HTTP {status} — requête refusée. Lancer `bofip.py schema` pour vérifier les "
                   f"champs utilisés dans --where/--select. Réponse : {raw[:400]}")
     data = piste.parse_json(raw, status, url)
     if args.json:
         return piste.dump(data)
-    print(f"{data.get('total_count', '?')} document(s) — {args.dataset}\n")
+    print(f"{data.get('total_count', '?')} document(s) — {args.dataset} ({mode})\n")
     for rec in data.get("results") or []:
         for key, value in rec.items():
             if value in (None, "", []):

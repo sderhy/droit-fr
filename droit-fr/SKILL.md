@@ -90,13 +90,17 @@ citer : un sommaire ne dit pas toujours ce que l'arrêt tranche réellement.
 ```bash
 python3 scripts/bofip.py search "plus-value cession immeuble SCI"
 python3 scripts/bofip.py search "BOI-RFPI-PVI-10-20"          # par identifiant juridique
-python3 scripts/bofip.py search "rescrit location meublée" --dataset bofip-rescrits
+python3 scripts/bofip.py search "location meublée" --where 'serie = "RES"'   # rescrits
 python3 scripts/bofip.py schema                               # champs réels du jeu de données
 python3 scripts/bofip.py search "..." --where 'serie = "RFPI"' --full
 ```
 
-Jeux de données : `bofip-vigueur` (doctrine en vigueur, défaut), `bofip-impots` (toutes
-versions, pour un fait ancien), `bofip-rescrits`. Les noms de champs peuvent évoluer :
+Jeu de données : `bofip-vigueur` (défaut), doctrine en vigueur, rescrits compris (série `RES`,
+identifiants `BOI-RES-…`). Le jeu `bofip-impots` n'est qu'une liste d'archives .tgz à
+télécharger : la recherche n'y trouve aucun texte. Pour un fait ancien, dire que la version
+de l'époque n'a pas été vérifiée et renvoyer à l'historique sur bofip.impots.gouv.fr.
+Une recherche de plusieurs mots essaie l'expression exacte, puis tous les mots ; le mode
+retenu est affiché. Les noms de champs peuvent évoluer :
 en cas d'erreur sur `--where` ou `--select`, lancer `schema` d'abord. La doctrine du BOFiP
 est opposable à l'administration (LPF, art. L. 80 A), mais elle ne prime pas sur la loi :
 citer l'article du CGI à côté du BOI.
@@ -106,6 +110,14 @@ citer l'article du CGI à côté du BOI.
 - **401 / invalid_client** : identifiants erronés, ou identifiants bac à sable utilisés en
   production (ajouter `--sandbox` pour tester avec ceux du bac à sable).
 - **403** : l'application PISTE n'a pas souscrit l'API concernée ou les CGU ne sont pas validées.
+- **PISTE en panne (503, délai dépassé), ou inscription impossible** : si des identifiants
+  existent, essayer quand même `ping`, car l'API peut fonctionner quand le site
+  piste.gouv.fr est hors ligne. Sinon, ne pas citer le texte de mémoire comme s'il avait été
+  vérifié : demander à l'utilisateur d'ouvrir l'article ou la décision dans son navigateur
+  (legifrance.gouv.fr, ou courdecassation.fr pour la jurisprudence judiciaire) et d'en coller
+  le texte avec sa date de version. Le BOFiP ne dépend pas de PISTE et reste disponible.
+  Si la panne dure, proposer (sans le lancer d'office) une base locale à partir des archives
+  officielles de la DILA, sans compte : https://echanges.dila.gouv.fr/OPENDATA/
 - **429** : quota atteint ; attendre, ne pas relancer en boucle.
 - **Aucun résultat pour un article** : vérifier l'intitulé exact du code et la date ;
   essayer `search` en plein texte, ou `--date` plus ancienne si l'article est abrogé.

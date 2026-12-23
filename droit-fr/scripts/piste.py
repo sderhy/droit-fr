@@ -1,4 +1,5 @@
 """Socle commun : identifiants PISTE, jeton OAuth, appels HTTP. Bibliothèque standard seule."""
+import gzip
 import json
 import os
 import sys
@@ -50,6 +51,14 @@ def credentials(sandbox=False):
     return cid, secret
 
 
+def _read(resp):
+    """Lit le corps ; data.economie.gouv.fr répond en gzip même sans Accept-Encoding."""
+    data = resp.read()
+    if (resp.headers.get("Content-Encoding") or "").lower() == "gzip" and data:
+        data = gzip.decompress(data)
+    return data.decode("utf-8", "replace")
+
+
 def http(method, url, headers=None, body=None, form=None, timeout=60):
     data = None
     headers = dict(headers or {})
@@ -64,10 +73,9 @@ def http(method, url, headers=None, body=None, form=None, timeout=60):
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", "replace")
-            return resp.status, raw
+            return resp.status, _read(resp)
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", "replace")
+        return exc.code, _read(exc)
     except urllib.error.URLError as exc:
         die(f"réseau injoignable pour {urllib.parse.urlsplit(url).netloc} : {exc.reason}")
 
